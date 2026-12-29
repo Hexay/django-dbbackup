@@ -97,13 +97,21 @@ class Command(BaseDbBackupCommand):
             for media_filename in self._explore_storage():
                 tarinfo = tarfile.TarInfo(media_filename)
                 try:
-                    with self.media_storage.open(media_filename) as media_file:
-                        tarinfo.size = len(media_file)
-                        tar_file.addfile(tarinfo, media_file)
+                    media_file = self.media_storage.open(media_filename)
+                    tarinfo.size = len(media_file)
                 except OSError as err:
                     # Broken or unreadable symlinks must not abort the
                     # whole backup.
                     self.logger.warning("Skipping unreadable media file %s: %s", media_filename, err)
+                    continue
+                try:
+                    with media_file:
+                        tar_file.addfile(tarinfo, media_file)
+                except OSError as err:
+                    # Part of the file is already in the archive, so
+                    # everything added after it would be unreadable.
+                    msg = f"Backup aborted, could not add media file {media_filename}: {err}"
+                    raise CommandError(msg) from err
         finally:
             # Close the TAR for writing
             tar_file.close()

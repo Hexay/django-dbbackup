@@ -54,6 +54,10 @@ Backup size: 10.0 KiB
 Writing file to zuluvm-2016-07-04-081612.tar
 ```
 
+Files which can't be opened, such as broken symbolic links, are skipped with a
+warning. If a file gets shorter or can't be read to the end while it is being
+archived, the command fails: no backup is stored and `--clean` deletes nothing.
+
 ### Options
 
 {{ command_help("mediabackup") }}

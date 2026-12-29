@@ -24,6 +24,10 @@ Don't forget to remove deprecated code on each major release!
 
 - Setting `SINGLE_TRANSACTION` on a connector that does not use it (SQLite, MongoDB, the plain Django connector) now emits a `UserWarning`.
 
+### Fixed
+
+- `mediabackup` fails again when a media file gets shorter or can't be read to the end while it is being archived. Since 5.4.7 it skipped the file with a warning, stored an archive that was unreadable from that file on, and `--clean` could then delete the older good backups. Files which can't be opened, such as broken symbolic links, are still skipped.
+
 ## [5.4.7] - 2026-12-26
 
 ### Added

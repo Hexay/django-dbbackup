@@ -12,8 +12,11 @@ from unittest import mock
 
 GPG_AVAILABLE = shutil.which("gpg") is not None
 
+import pytest
+from django.core.files import File
 from django.core.files.storage import FileSystemStorage
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
 from dbbackup.management.commands.mediabackup import Command as DbbackupCommand
@@ -199,6 +202,42 @@ class MediabackupSymlinkTest(TestCase):
         with mock.patch("os.path.realpath", side_effect=AssertionError("realpath must not run for remote storage")):
             found = list(command._explore_storage())
         self.assertEqual(sorted(found), ["a.txt", os.path.join("sub", "b.txt")])
+
+
+class ShrinkingFile(File):
+    """File which is cut to one byte when the backup starts to read it."""
+
+    def read(self, *args):
+        os.truncate(self.name, 1)
+        return self.file.read(*args)
+
+
+class MediabackupChangedFileTest(TestCase):
+    def test_file_which_gets_shorter_aborts_the_backup(self):
+        """The rest of the archive would be unreadable, so nothing may be
+        stored and --clean must not delete the previous backup."""
+        tmp = tempfile.mkdtemp(prefix="test-mediabackup-shrink-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        old_backup = ("foo-2020-01-01-000000.tar", None)
+
+        def open_file(storage, name, mode="rb"):
+            return ShrinkingFile(open(storage.path(name), mode))
+
+        for compress in (False, True):
+            with self.subTest(compress=compress):
+                with open(os.path.join(tmp, "film.mp4"), "wb") as fd:
+                    fd.write(b"x" * 1000)
+                HANDLED_FILES.clean()
+                HANDLED_FILES["written_files"].append(old_backup)
+                with (
+                    override_settings(MEDIA_ROOT=tmp),
+                    mock.patch.object(FileSystemStorage, "_open", open_file),
+                    mock.patch("dbbackup.settings.CLEANUP_KEEP_MEDIA", 1),
+                    pytest.raises(CommandError, match=r"film\.mp4"),
+                ):
+                    call_command("mediabackup", clean=True, compress=compress, verbosity=0)
+                assert HANDLED_FILES["written_files"] == [old_backup]
+                assert HANDLED_FILES["deleted_files"] == []
 
 
 class MediabackupEncryptFilenameTest(TestCase):
